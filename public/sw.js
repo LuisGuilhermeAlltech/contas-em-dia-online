@@ -45,6 +45,9 @@ self.addEventListener('activate', (event) => {
 // Interceptar requisições
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+
+  // Nunca armazenar a autenticação ou os dados privados de Pix no cache offline.
+  if (new URL(request.url).hostname === 'urrwrikxzpxbujtptmwz.supabase.co') return;
   
   // Estratégia para arquivos estáticos - Cache First
   if (STATIC_FILES.includes(new URL(request.url).pathname)) {
