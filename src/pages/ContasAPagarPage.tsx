@@ -230,8 +230,9 @@ const meios = { pix:'Pix', boleto:'Boleto', imposto:'Imposto', outros:'Outros' }
 const normalizarBusca = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const classificar = (conta: ContaView): Meio => {
   const forma = normalizarBusca(conta.forma_pagamento || '');
-  const nome = normalizarBusca((conta.descricao || '') + ' ' + (conta.fornecedor_nome || ''));
-  if (forma === 'imposto' || /\b(imposto[s]?|tributo[s]?|das|darf|dctfweb|icms|fgts|inss|gnre|iptu|ipva)\b/.test(nome)) return 'imposto';
+  const original = (conta.descricao || '') + ' ' + (conta.fornecedor_nome || '');
+  const nome = normalizarBusca(original);
+  if (forma === 'imposto' || /\bDAS\b/.test(original) || /^das\b/.test(nome) || /\b(imposto[s]?|tributo[s]?|darf|dctfweb|icms|fgts|inss|gnre|iptu|ipva|simples nacional)\b/.test(nome)) return 'imposto';
   if (forma === 'pix' || /^pix(?:\s|:|-|$)/.test(nome)) return 'pix';
   if (forma === 'boleto' || /\bboleto[s]?\b/.test(nome) || /^(\d{44}|\d{47}|\d{48})$/.test((conta.codigo_barras || '').replace(/\D/g,''))) return 'boleto';
   return 'outros';
