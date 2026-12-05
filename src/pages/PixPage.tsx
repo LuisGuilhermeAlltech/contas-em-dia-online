@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { pixUrl, pixPublishableKey } from '@/integrations/supabase/pixConfig';
 
 type Pix = { id: string; area: string; recebedor: string; centavos: number; cobranca: string; pago_em: string | null };
-const pix = createClient(pixUrl, pixPublishableKey, {
+export const pix = createClient(pixUrl, pixPublishableKey, {
   auth: { storage: sessionStorage, storageKey: 'contas-em-dia-pix', detectSessionInUrl: false },
 });
 const areas = [['lider','Grupo Líder'],['alltech','AllTech'],['pessoal','Luis Guilherme']];
@@ -14,14 +14,14 @@ const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza
 const formatDate = (iso: string) => iso.split('-').reverse().join('/');
 const errorText = 'Não consegui consultar os Pix agora. Tente novamente e não considere o saldo como zerado.';
 
-export default function PixPage() {
+export default function PixPage({ initialArea = 'todas' }: { initialArea?: string } = {}) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready,setReady] = useState(false);
   const [rows,setRows] = useState<Pix[] | null>(null);
   const [authorized,setAuthorized] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const [selected,setSelected] = useState('todas');
+  const [selected,setSelected] = useState(initialArea);
   const [paid,setPaid] = useState(false);
   const [newOpen,setNewOpen] = useState(false);
   const [settle,setSettle] = useState<Pix | null>(null);
@@ -76,7 +76,7 @@ export default function PixPage() {
     try {
       const r=await pix.from('contas_pix_privados').insert(item);
       if(r.error) setError('Não foi possível salvar. Atualize a lista antes de tentar de novo.');
-      else {setNewOpen(false);setSelected('todas');setPaid(false);refresh();}
+      else {setNewOpen(false);setSelected(initialArea);setPaid(false);refresh();}
     } catch {setError('Não foi possível confirmar o registro. Confira a lista.');} finally {setBusy(false);}
   }
 
