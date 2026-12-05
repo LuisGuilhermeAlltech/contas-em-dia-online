@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { pixUrl, pixPublishableKey } from '@/integrations/supabase/pixConfig';
 
 type Pix = { id: string; area: string; recebedor: string; centavos: number; cobranca: string; pago_em: string | null };
-const pix = createClient(pixUrl, pixPublishableKey, {
+export const pix = createClient(pixUrl, pixPublishableKey, {
   auth: { storage: sessionStorage, storageKey: 'contas-em-dia-pix', detectSessionInUrl: false },
 });
 const areas = [['lider','Grupo Líder'],['alltech','AllTech'],['pessoal','Luis Guilherme']];
