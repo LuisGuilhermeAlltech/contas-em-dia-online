@@ -49,6 +49,7 @@ export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps)
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'contas', label: 'Contas a Pagar' },
+    { id: 'pix', label: 'Pagamentos Pix' },
     { id: 'relatorios', label: 'Relatorios' },
   ];
 
@@ -100,11 +101,12 @@ export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps)
               {menuItems.map((item) => (
                 <Button
                   key={item.id}
+                  aria-label={item.label}
                   variant={activeMenu === item.id ? 'secondary' : 'ghost'}
                   className="w-full justify-start"
                   onClick={() => setActiveMenu(item.id)}
                 >
-                  {sidebarOpen ? item.label : item.label.charAt(0)}
+                  {sidebarOpen ? item.label : item.id === 'pix' ? 'Pix' : item.label.charAt(0)}
                 </Button>
               ))}
             </nav>
