@@ -400,7 +400,6 @@ export default function ContasAPagarPage() {
       statusFilter,
       lojaFilter,
       fornecedorFilter,
-      searchTerm,
       periodoInicio,
       periodoFim,
     ],
@@ -1016,6 +1015,7 @@ export default function ContasAPagarPage() {
           {areaPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>{pixRows?'Novo Pix / gerenciar':'Entrar para ver Pix'}</Button>}
         </div>
         {areaPix && (meio==='todos'||meio==='pix') && !pixRows && <p role="status" className="text-sm text-muted-foreground">{pixLoading?'Carregando Pix privados…':pixError?'Não foi possível carregar os Pix privados. O total não os inclui.':'Entre com o Nilo para incluir os Pix privados nesta lista e no total.'}</p>}
+        {meio==='outros' && <p className="text-sm text-muted-foreground">Aqui ficam contas antigas sem indicação suficiente de Pix, boleto ou imposto.</p>}
         {isError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar as demais contas. O total pode estar incompleto.</p>}
       </section>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
