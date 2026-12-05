@@ -33,6 +33,7 @@ import { ComprovanteUpload } from '@/components/contas/ComprovanteUpload';
 import { ComprovanteViewer } from '@/components/contas/ComprovanteViewer';
 import { useComprovantes } from '@/hooks/useComprovantes';
 import { useSelectedCompanyScope } from '@/hooks/useEmpresas';
+import PixPage, { pix } from './PixPage';
 
 type ContaView = Tables<'contas_view'>;
 type Pagamento = Tables<'pagamentos'>;
@@ -223,6 +224,19 @@ interface CriarContaPayload extends ContaFormData {
   vencimentos?: Vencimento[];
 }
 
+type PixLinha = { id: string; area: string; recebedor: string; cobranca: string; centavos: number; pago_em: string | null };
+type Meio = 'pix' | 'boleto' | 'imposto' | 'outros';
+const meios = { pix:'Pix', boleto:'Boleto', imposto:'Imposto', outros:'Outros' };
+const normalizarBusca = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const classificar = (conta: ContaView): Meio => {
+  const forma = normalizarBusca(conta.forma_pagamento || '');
+  const nome = normalizarBusca((conta.descricao || '') + ' ' + (conta.fornecedor_nome || ''));
+  if (forma === 'imposto' || /\b(imposto[s]?|tributo[s]?|das|darf|dctfweb|icms|fgts|inss|gnre|iptu|ipva)\b/.test(nome)) return 'imposto';
+  if (forma === 'pix' || /^pix(?:\s|:|-|$)/.test(nome)) return 'pix';
+  if (forma === 'boleto' || /\bboleto[s]?\b/.test(nome) || /^(\d{44}|\d{47}|\d{48})$/.test((conta.codigo_barras || '').replace(/\D/g,''))) return 'boleto';
+  return 'outros';
+};
+
 export default function ContasAPagarPage() {
   const queryClient = useQueryClient();
   const { selectedCompanyId } = useAppStore();
@@ -234,6 +248,36 @@ export default function ContasAPagarPage() {
     isGroupSelection,
   } = useSelectedCompanyScope(selectedCompanyId);
 
+  const [meio, setMeio] = useState<'todos' | Meio>(()=>new URLSearchParams(window.location.search).get('aba')==='pix'?'pix':'todos');
+  const [pixUser, setPixUser] = useState<string | null>(null);
+  const [pixModal, setPixModal] = useState(false);
+  const [pixBaixa, setPixBaixa] = useState<PixLinha | null>(null);
+  const [pixData, setPixData] = useState('');
+  useEffect(()=>{
+    const {data}=pix.auth.onAuthStateChange((_event,s)=>setPixUser(s?.user.id || null));
+    return ()=>data.subscription.unsubscribe();
+  },[]);
+  const {data: pixRows, isError: pixError, isLoading: pixLoading, refetch: recarregarPix} = useQuery<PixLinha[]>({
+    queryKey:['pix-unificado',pixUser],
+    enabled:!!pixUser,
+    staleTime:0,
+    queryFn: async ({signal})=>{
+      const acesso=await pix.rpc('contas_pix_acesso').abortSignal(signal);
+      if(acesso.error || acesso.data!==true) throw new Error('Acesso Pix indisponível');
+      const resultado=await pix.rpc('contas_pix_listar').abortSignal(signal);
+      if(resultado.error || !Array.isArray(resultado.data)) throw new Error('Lista Pix indisponível');
+      return resultado.data as PixLinha[];
+    },
+  });
+  const baixarPix=useMutation({
+    mutationFn:async (linha:PixLinha)=>{
+      const r=await pix.from('contas_pix_privados').update({pago_em:pixData}).eq('id',linha.id).is('pago_em',null).select('id').maybeSingle();
+      if(r.error || !r.data) throw new Error('Baixa não confirmada');
+    },
+    retry:false,
+    onSuccess:()=>{setPixBaixa(null);void recarregarPix();toast.success('Baixa do Pix registrada');},
+    onError:()=>{void recarregarPix();toast.error('Não consegui confirmar a baixa. Confira a lista antes de tentar de novo.');},
+  });
   const [somenteAbertas, setSomenteAbertas] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [lojaFilter, setLojaFilter] = useState('todas');
@@ -347,7 +391,7 @@ export default function ContasAPagarPage() {
   };
 
   // Buscar contas
-  const { data: contas = [], isLoading } = useQuery<ContaView[]>({
+  const { data: contasBase = [], isLoading, isError } = useQuery<ContaView[]>({
     queryKey: [
       'contas',
       selectedCompanyId,
@@ -365,7 +409,8 @@ export default function ContasAPagarPage() {
       let query = supabase
         .from('contas_view')
         .select('*')
-        .order('vencimento', { ascending: true });
+        .is('deleted_at',null)
+        .order('vencimento', { ascending: true }).order('id');
 
       if (selectedCompanySlugs.length === 1) {
         query = query.eq('empresa', selectedCompanySlugs[0]);
@@ -373,9 +418,8 @@ export default function ContasAPagarPage() {
         query = query.in('empresa', selectedCompanySlugs);
       }
 
-      if (searchTerm.trim()) {
-        query = query.ilike('descricao', `%${searchTerm}%`);
-      }
+      if (statusFilter==='paga') query=query.eq('status','Pago');
+      else if (somenteAbertas || statusFilter==='pendente' || statusFilter==='vencida') query=query.in('status',['Pendente','Parcial']);
 
       if (periodoInicio) {
         query = query.gte('vencimento', periodoInicio);
@@ -391,14 +435,18 @@ export default function ContasAPagarPage() {
         query = query.eq('fornecedor_id', fornecedorFilter);
       }
 
-      const { data, error } = await query;
-      if (error) throw error;
-      
-      let result = data || [];
+      const dados: ContaView[]=[];
+      for(let offset=0;;offset+=500){
+        const {data,error}=await query.range(offset,offset+499);
+        if(error) throw error;
+        dados.push(...(data||[]));
+        if(!data || data.length<500) break;
+      }
+      let result = dados;
       const hoje = getTodayLocalISODate();
       
       // Filtrar por status manualmente
-      if (somenteAbertas) {
+      if (somenteAbertas && statusFilter !== 'paga') {
         result = result.filter((conta) => isContaEmAberto(conta.status));
       }
       
@@ -825,18 +873,34 @@ export default function ContasAPagarPage() {
     setHistoricoDialog(true);
   };
 
+  const areaPix = selectedCompanySlugs.some(s=>s.startsWith('alltech')) ? 'alltech' : selectedCompanySlugs.includes('grupo-lider') ? 'lider' : selectedCompanySlugs.includes('luis-guilherme') ? 'pessoal' : null;
+  const termo=normalizarBusca(searchTerm);
+  const hojeLista=getTodayLocalISODate();
+  const fimSemana=new Date(hojeLista+'T12:00:00');
+  fimSemana.setDate(fimSemana.getDate()+7);
+  const ate=fimSemana.toISOString().slice(0,10);
+  const basePix=(pixUser && pixRows && areaPix && fornecedorFilter==='todos' && lojaFilter==='todas' ? pixRows : []).filter(p=>
+    p.area===areaPix &&
+    (!periodoInicio || p.cobranca>=periodoInicio) && (!periodoFim || p.cobranca<=periodoFim) &&
+    (statusFilter==='paga' ? !!p.pago_em :
+      statusFilter==='vencida' ? !p.pago_em && p.cobranca<hojeLista :
+      somenteAbertas || statusFilter==='pendente' ? !p.pago_em : true));
+  type LinhaTela=ContaView & { fontePix?: PixLinha; meio: Meio };
+  const linhas: LinhaTela[]=[
+    ...contasBase.map(c=>({...c,meio:classificar(c)})),
+    ...basePix.map(p=>({...({
+      id:p.id, descricao:p.recebedor, fornecedor_nome:null, empresa:'Pix da área',
+      vencimento:p.cobranca, valor_total:p.centavos/100, status:p.pago_em?'Pago':'Pendente',
+      total_pago:p.pago_em?p.centavos/100:0, saldo:p.pago_em?0:p.centavos/100,
+    } as ContaView),fontePix:p,meio:'pix' as const})),
+  ];
+  const contas=linhas.filter(c=>(meio==='todos'||meio===c.meio) &&
+    (!termo || normalizarBusca((c.descricao||'')+' '+(c.fornecedor_nome||'')).includes(termo)))
+    .sort((a,b)=>(a.vencimento||'9999').localeCompare(b.vencimento||'9999') || String(a.id).localeCompare(String(b.id)));
+  const resumo=(pred:(c:LinhaTela)=>boolean)=>contas.reduce((total,c)=>total+(isContaEmAberto(c.status)&&pred(c)?Number(c.saldo||0):0),0);
   const totalAberto = contas.reduce((sum, c) => {
     return isContaEmAberto(c.status) ? sum + (Number(c.saldo) || 0) : sum;
   }, 0);
-
-  if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <h2 className="text-3xl font-bold text-foreground">Contas a Pagar</h2>
-        <p className="text-muted-foreground">Carregando...</p>
-      </div>
-    );
-  }
 
   return (
     <div className="min-w-0 space-y-6">
@@ -945,6 +1009,36 @@ export default function ContasAPagarPage() {
         </Dialog>
       </div>
 
+      <section aria-label="Tipos de conta" className="space-y-3 rounded-xl border bg-card p-3 sm:p-4">
+        <div className="flex flex-wrap gap-2">
+          {(['todos','pix','boleto','imposto','outros'] as const).map(m=><Button key={m} size="sm" variant={meio===m?'default':'outline'} aria-pressed={meio===m} onClick={()=>setMeio(m)}>{m==='todos'?'Todos':meios[m]}</Button>)}
+          {areaPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>{pixRows?'Novo Pix / gerenciar':'Entrar para ver Pix'}</Button>}
+        </div>
+        {areaPix && (meio==='todos'||meio==='pix') && !pixRows && <p role="status" className="text-sm text-muted-foreground">{pixLoading?'Carregando Pix privados…':pixError?'Não foi possível carregar os Pix privados. O total não os inclui.':'Entre com o Nilo para incluir os Pix privados nesta lista e no total.'}</p>}
+        {isError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar as demais contas. O total pode estar incompleto.</p>}
+      </section>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ['Em aberto',totalAberto],
+          ['Vencidas',resumo(c=>!!c.vencimento && c.vencimento<hojeLista)],
+          ['Vencem hoje',resumo(c=>c.vencimento===hojeLista)],
+          ['Próximos 7 dias',resumo(c=>!!c.vencimento && c.vencimento>hojeLista && c.vencimento<=ate)],
+        ].map(([rotulo,valor])=><div key={rotulo} className="min-w-0 rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">{rotulo}</p><p className="font-bold tabular-nums">{isLoading?'…':formatCurrency(Number(valor))}</p></div>)}
+      </div>
+      <Dialog open={pixModal} onOpenChange={open=>{setPixModal(open);if(!open && pixUser)void recarregarPix();}}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Gerenciar Pix</DialogTitle></DialogHeader><PixPage /></DialogContent>
+      </Dialog>
+      <Dialog open={!!pixBaixa} onOpenChange={open=>{if(!open&&!baixarPix.isPending)setPixBaixa(null);}}>
+        <DialogContent><DialogHeader><DialogTitle>Dar baixa no Pix</DialogTitle></DialogHeader>
+          {pixBaixa && <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!baixarPix.isPending)baixarPix.mutate(pixBaixa);}}>
+            <p>{pixBaixa.recebedor} · {formatCurrency(pixBaixa.centavos/100)}. Isso só registra um pagamento já feito.</p>
+            <Label htmlFor="pix-data-baixa">Data do pagamento</Label>
+            <Input id="pix-data-baixa" type="date" required max={hojeLista} value={pixData} onChange={e=>setPixData(e.target.value)} />
+            <Button type="submit" disabled={baixarPix.isPending}>Confirmar baixa</Button>
+          </form>}
+        </DialogContent>
+      </Dialog>
+
       {/* Filtros */}
       <Card className="min-w-0">
         <CardHeader>
@@ -961,7 +1055,7 @@ export default function ContasAPagarPage() {
             <div>
               <Label>Buscar</Label>
               <Input
-                placeholder="Descrição..."
+                placeholder="Descrição ou fornecedor…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -1036,7 +1130,7 @@ export default function ContasAPagarPage() {
           </div>
           <div className="flex items-center mt-4 space-x-2">
             <Switch checked={somenteAbertas} onCheckedChange={setSomenteAbertas} />
-            <Label>Somente abertas</Label>
+            <Label>Somente abertas (quando o status for Todos)</Label>
           </div>
         </CardContent>
       </Card>
@@ -1044,7 +1138,9 @@ export default function ContasAPagarPage() {
       {/* Tabela */}
       <Card className="min-w-0">
         <CardHeader>
-          <CardTitle>Contas ({contas.length})</CardTitle>
+          <CardTitle>Contas ({isLoading?'…':contas.length})</CardTitle>
+          {!isLoading && !contas.length && <p className="text-sm text-muted-foreground">Nenhuma conta nos filtros atuais.</p>}
+          <p className="text-xs text-muted-foreground sm:hidden">Deslize a tabela para ver valores e ações.</p>
         </CardHeader>
         <CardContent className="min-w-0">
           <div className="w-full overflow-x-auto">
@@ -1071,10 +1167,10 @@ export default function ContasAPagarPage() {
                       ? 'Pago'
                       : statusNormalizado === 'parcial'
                       ? 'Parcial'
-                      : 'Pendente';
+                      : conta.vencimento && conta.vencimento<hojeLista ? 'Vencida' : 'Pendente';
 
                   return (
-                    <tr key={conta.id} className="border-b hover:bg-muted/50">
+                    <tr key={(conta.fontePix?'pix:':'conta:')+conta.id} className="border-b hover:bg-muted/50">
                       <td className="p-2">{formatDate(conta.vencimento)}</td>
                       {isGroupSelection && (
                         <td className="p-2">
@@ -1082,7 +1178,7 @@ export default function ContasAPagarPage() {
                         </td>
                       )}
                       <td className="p-2">{conta.fornecedor_nome || '-'}</td>
-                      <td className="p-2">{conta.descricao || '-'}</td>
+                      <td className="p-2"><span className="mr-2 inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">{meios[conta.meio]}</span>{conta.descricao || '-'}</td>
                       <td className="p-2 text-right">{formatCurrency(Number(conta.valor_total) || 0)}</td>
                       <td className="p-2 text-right">
                         {formatCurrency(Number(conta.total_pago) || 0)}
@@ -1104,7 +1200,9 @@ export default function ContasAPagarPage() {
                         </span>
                       </td>
                       <td className="p-2 text-center">
-                        <div className="flex items-center justify-center gap-1">
+                        {conta.fontePix ? (
+                          isContaEmAberto(conta.status) && <Button size="sm" variant="outline" onClick={()=>{setPixData(hojeLista);setPixBaixa(conta.fontePix!);}}>Dar baixa</Button>
+                        ) : <div className="flex items-center justify-center gap-1">
                           {isContaEmAberto(conta.status) && (
                             <Button
                               size="sm"
@@ -1143,7 +1241,7 @@ export default function ContasAPagarPage() {
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />
                           </Button>
-                        </div>
+                        </div>}
                       </td>
                     </tr>
                   );
