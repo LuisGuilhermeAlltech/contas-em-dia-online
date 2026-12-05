@@ -20,7 +20,7 @@ interface AppShellProps {
 }
 
 export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   const { selectedCompanyId, selectedCompanyName, setCompany } = useAppStore();
   const companyOptions = useCompanyOptions();
 
@@ -49,7 +49,6 @@ export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps)
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'contas', label: 'Contas a Pagar' },
-    { id: 'pix', label: 'Pagamentos Pix' },
     { id: 'relatorios', label: 'Relatorios' },
   ];
 
@@ -106,7 +105,7 @@ export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps)
                   className="w-full justify-start"
                   onClick={() => setActiveMenu(item.id)}
                 >
-                  {sidebarOpen ? item.label : item.id === 'pix' ? 'Pix' : item.label.charAt(0)}
+                  {sidebarOpen ? item.label : item.label.charAt(0)}
                 </Button>
               ))}
             </nav>
