@@ -2,10 +2,11 @@ import { useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import DashboardPage from "./DashboardPage";
 import ContasAPagarPage from "./ContasAPagarPage";
+import PixPage from "./PixPage";
 import RelatoriosPage from "./RelatoriosPage";
 
 const Index = () => {
-  const [activeMenu, setActiveMenu] = useState("dashboard");
+  const [activeMenu, setActiveMenu] = useState(() => new URLSearchParams(window.location.search).get("aba") === "pix" ? "pix" : "dashboard");
 
   const renderContent = () => {
     switch (activeMenu) {
@@ -13,6 +14,8 @@ const Index = () => {
         return <DashboardPage />;
       case "contas":
         return <ContasAPagarPage />;
+      case "pix":
+        return <PixPage />;
       case "relatorios":
         return <RelatoriosPage />;
       default:
