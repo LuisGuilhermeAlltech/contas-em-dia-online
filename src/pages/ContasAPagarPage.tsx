@@ -1027,7 +1027,7 @@ export default function ContasAPagarPage() {
         ].map(([rotulo,valor])=><div key={rotulo} className="min-w-0 rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">{rotulo}</p><p className="font-bold tabular-nums">{isLoading?'…':formatCurrency(Number(valor))}</p></div>)}
       </div>
       <Dialog open={pixModal} onOpenChange={open=>{setPixModal(open);if(!open && pixUser)void recarregarPix();}}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Gerenciar Pix</DialogTitle></DialogHeader><PixPage /></DialogContent>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Gerenciar Pix</DialogTitle></DialogHeader><PixPage initialArea={areaPix || 'todas'} /></DialogContent>
       </Dialog>
       <Dialog open={!!pixBaixa} onOpenChange={open=>{if(!open&&!baixarPix.isPending)setPixBaixa(null);}}>
         <DialogContent><DialogHeader><DialogTitle>Dar baixa no Pix</DialogTitle></DialogHeader>
@@ -1141,12 +1141,11 @@ export default function ContasAPagarPage() {
         <CardHeader>
           <CardTitle>Contas ({isLoading?'…':contas.length})</CardTitle>
           {!isLoading && !contas.length && <p className="text-sm text-muted-foreground">Nenhuma conta nos filtros atuais.</p>}
-          <p className="text-xs text-muted-foreground sm:hidden">Deslize a tabela para ver valores e ações.</p>
         </CardHeader>
         <CardContent className="min-w-0">
           <div className="w-full overflow-x-auto">
-            <table className={isGroupSelection ? 'w-full min-w-[1080px]' : 'w-full min-w-[960px]'}>
-              <thead>
+            <table className={isGroupSelection ? 'block w-full lg:table lg:min-w-[1080px]' : 'block w-full lg:table lg:min-w-[960px]'}>
+              <thead className="hidden lg:table-header-group">
                 <tr className="border-b">
                   <th className="text-left p-2">Vencimento</th>
                   {isGroupSelection && <th className="text-left p-2">Loja</th>}
@@ -1159,7 +1158,7 @@ export default function ContasAPagarPage() {
                   <th className="text-center p-2">Ações</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="grid gap-3 lg:table-row-group">
                 {contas.map((conta) => {
                   const statusNormalizado = normalizeContaStatus(conta.status);
                   const temPagamento = Number(conta.total_pago) > 0;
@@ -1171,20 +1170,20 @@ export default function ContasAPagarPage() {
                       : conta.vencimento && conta.vencimento<hojeLista ? 'Vencida' : 'Pendente';
 
                   return (
-                    <tr key={(conta.fontePix?'pix:':'conta:')+conta.id} className="border-b hover:bg-muted/50">
-                      <td className="p-2">{formatDate(conta.vencimento)}</td>
+                    <tr key={(conta.fontePix?'pix:':'conta:')+conta.id} className="grid grid-cols-2 gap-x-1 rounded-lg border p-2 hover:bg-muted/50 lg:table-row lg:rounded-none lg:border-x-0 lg:border-t-0 lg:p-0">
+                      <td className="p-2 text-sm"><span className="mr-1 text-muted-foreground lg:hidden">Vence:</span>{formatDate(conta.vencimento)}</td>
                       {isGroupSelection && (
                         <td className="p-2">
                           {slugToName.get(conta.empresa || '') || conta.empresa || '-'}
                         </td>
                       )}
-                      <td className="p-2">{conta.fornecedor_nome || '-'}</td>
-                      <td className="p-2"><span className="mr-2 inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">{meios[conta.meio]}</span>{conta.descricao || '-'}</td>
-                      <td className="p-2 text-right">{formatCurrency(Number(conta.valor_total) || 0)}</td>
-                      <td className="p-2 text-right">
+                      <td className="hidden p-2 lg:table-cell">{conta.fornecedor_nome || '-'}</td>
+                      <td className="col-span-2 row-start-1 p-2"><span className="mr-2 inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">{meios[conta.meio]}</span>{conta.descricao || '-'}</td>
+                      <td className="hidden p-2 text-right lg:table-cell">{formatCurrency(Number(conta.valor_total) || 0)}</td>
+                      <td className="hidden p-2 text-right lg:table-cell">
                         {formatCurrency(Number(conta.total_pago) || 0)}
                       </td>
-                      <td className="p-2 text-right font-bold">
+                      <td className="p-2 text-right font-bold"><span className="mr-1 text-xs font-normal text-muted-foreground lg:hidden">Saldo:</span>
                         {formatCurrency(Number(conta.saldo) || 0)}
                       </td>
                       <td className="p-2 text-center">
@@ -1200,7 +1199,7 @@ export default function ContasAPagarPage() {
                           {statusLabel}
                         </span>
                       </td>
-                      <td className="p-2 text-center">
+                      <td className="col-span-2 p-2 text-center">
                         {conta.fontePix ? (
                           isContaEmAberto(conta.status) && <Button size="sm" variant="outline" onClick={()=>{setPixData(hojeLista);setPixBaixa(conta.fontePix!);}}>Dar baixa</Button>
                         ) : <div className="flex items-center justify-center gap-1">
