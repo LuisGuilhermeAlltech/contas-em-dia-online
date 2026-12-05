@@ -35,7 +35,8 @@ import { useComprovantes } from '@/hooks/useComprovantes';
 import { useSelectedCompanyScope } from '@/hooks/useEmpresas';
 import PixPage, { pix } from './PixPage';
 
-type ContaView = Tables<'contas_view'>;
+type ClasseConta = 'boleto' | 'imposto' | 'outros';
+type ContaView = Tables<'contas_view'> & { classe_pagamento?: ClasseConta | null };
 type Pagamento = Tables<'pagamentos'>;
 type Fornecedor = Tables<'fornecedores'>;
 
@@ -212,6 +213,7 @@ function FornecedorPicker({ empresaSlug, value, onValueChange }: FornecedorPicke
 
 interface ContaFormData {
   descricao: string;
+  classe_pagamento?: ClasseConta | null;
   valor_original: string;
   data_vencimento: string;
   codigo_barras: string;
@@ -229,6 +231,7 @@ type Meio = 'pix' | 'boleto' | 'imposto' | 'outros';
 const meios = { pix:'Pix', boleto:'Boleto', imposto:'Imposto', outros:'Outros' };
 const normalizarBusca = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const classificar = (conta: ContaView): Meio => {
+  if (conta.classe_pagamento) return conta.classe_pagamento;
   const forma = normalizarBusca(conta.forma_pagamento || '');
   const original = (conta.descricao || '') + ' ' + (conta.fornecedor_nome || '');
   const nome = normalizarBusca(original);
@@ -407,7 +410,7 @@ export default function ContasAPagarPage() {
       if (!selectedCompanySlugs.length) return [];
 
       let query = supabase
-        .from('contas_view')
+        .from('contas_classe_view' as 'contas_view')
         .select('*')
         .is('deleted_at',null)
         .order('vencimento', { ascending: true }).order('id');
@@ -495,6 +498,7 @@ export default function ContasAPagarPage() {
           grupo_parcela_id: grupoId,
           codigo_barras: dados.codigo_barras || null,
           fornecedor_id: dados.fornecedor_id || null,
+          ...{ classe_pagamento: dados.classe_pagamento || null },
         }));
 
         const { error } = await supabase.from('contas').insert(contasParaInserir);
@@ -513,6 +517,7 @@ export default function ContasAPagarPage() {
           grupo_parcela_id: null,
           codigo_barras: dados.codigo_barras || null,
           fornecedor_id: dados.fornecedor_id || null,
+          ...{ classe_pagamento: dados.classe_pagamento || null },
         });
         if (error) throw error;
       }
@@ -591,6 +596,7 @@ export default function ContasAPagarPage() {
           vencimento: dados.data_vencimento,
           codigo_barras: dados.codigo_barras || null,
           fornecedor_id: dados.fornecedor_id || null,
+          ...{ classe_pagamento: dados.classe_pagamento || null },
         })
         .eq('id', id);
       if (error) throw error;
@@ -815,6 +821,7 @@ export default function ContasAPagarPage() {
 
     setEditForm({
       descricao: conta.descricao || '',
+      classe_pagamento: conta.classe_pagamento || null,
       valor_original: String(conta.valor_total || ''),
       data_vencimento: conta.vencimento || '',
       codigo_barras: data?.codigo_barras || '',
@@ -906,7 +913,7 @@ export default function ContasAPagarPage() {
     <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-3xl font-bold text-foreground">Contas a Pagar</h2>
-        <Dialog open={dialogNova} onOpenChange={setDialogNova}>
+        <Dialog open={dialogNova} onOpenChange={open=>{if(open)setNovaConta(f=>({...f,classe_pagamento:meio==='boleto'||meio==='imposto'||meio==='outros'?meio:null}));setDialogNova(open);}}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="h-4 w-4 mr-2" />
@@ -918,6 +925,7 @@ export default function ContasAPagarPage() {
               <DialogTitle>Criar Nova Conta</DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
+              <label className="grid gap-1 text-sm font-medium">Tipo da conta<select className="rounded-md border bg-background p-2" value={novaConta.classe_pagamento || 'auto'} onChange={e=>setNovaConta({...novaConta,classe_pagamento:e.target.value==='auto'?null:e.target.value as ClasseConta})}><option value="auto">Identificar pela descrição ou código</option><option value="boleto">Boleto</option><option value="imposto">Imposto</option><option value="outros">Outros</option></select></label>
               <div>
                 <Label>Descrição (opcional)</Label>
                 <Input
@@ -1178,7 +1186,7 @@ export default function ContasAPagarPage() {
                         </td>
                       )}
                       <td className="hidden p-2 lg:table-cell">{conta.fornecedor_nome || '-'}</td>
-                      <td className="col-span-2 row-start-1 p-2"><span className="mr-2 inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">{meios[conta.meio]}</span>{conta.descricao || '-'}</td>
+                      <td className="col-span-2 row-start-1 p-2"><span className="mr-2 inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">{meios[conta.meio]}</span>{conta.descricao || conta.fornecedor_nome || '-'}</td>
                       <td className="hidden p-2 text-right lg:table-cell">{formatCurrency(Number(conta.valor_total) || 0)}</td>
                       <td className="hidden p-2 text-right lg:table-cell">
                         {formatCurrency(Number(conta.total_pago) || 0)}
@@ -1310,6 +1318,7 @@ export default function ContasAPagarPage() {
             <DialogTitle>Editar Conta</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
+            <label className="grid gap-1 text-sm font-medium">Tipo da conta<select className="rounded-md border bg-background p-2" value={editForm.classe_pagamento || 'auto'} onChange={e=>setEditForm({...editForm,classe_pagamento:e.target.value==='auto'?null:e.target.value as ClasseConta})}><option value="auto">Identificar pela descrição ou código</option><option value="boleto">Boleto</option><option value="imposto">Imposto</option><option value="outros">Outros</option></select></label>
             <div>
               <Label>Descrição (opcional)</Label>
               <Input
