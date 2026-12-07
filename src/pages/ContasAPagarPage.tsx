@@ -35,7 +35,7 @@ import { useComprovantes } from '@/hooks/useComprovantes';
 import { useSelectedCompanyScope } from '@/hooks/useEmpresas';
 import PixPage, { pix } from './PixPage';
 
-type ClasseConta = 'boleto' | 'imposto' | 'outros';
+import { classificar, meios, normalizarBusca, tiposConta, type ClasseConta, type Meio } from '@/lib/contaPaymentClass';
 type ContaView = Tables<'contas_view'> & { classe_pagamento?: ClasseConta | null };
 type Pagamento = Tables<'pagamentos'>;
 type Fornecedor = Tables<'fornecedores'>;
@@ -227,19 +227,6 @@ interface CriarContaPayload extends ContaFormData {
 }
 
 type PixLinha = { id: string; area: string; recebedor: string; cobranca: string; centavos: number; pago_em: string | null };
-type Meio = 'pix' | 'boleto' | 'imposto' | 'outros';
-const meios = { pix:'Pix', boleto:'Boleto', imposto:'Imposto', outros:'Outros' };
-const normalizarBusca = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-const classificar = (conta: ContaView): Meio => {
-  if (conta.classe_pagamento) return conta.classe_pagamento;
-  const forma = normalizarBusca(conta.forma_pagamento || '');
-  const original = (conta.descricao || '') + ' ' + (conta.fornecedor_nome || '');
-  const nome = normalizarBusca(original);
-  if (forma === 'imposto' || /\bDAS\b/.test(original) || /^das\b/.test(nome) || /\b(imposto[s]?|tributo[s]?|darf|dctfweb|icms|fgts|inss|gnre|iptu|ipva|simples nacional)\b/.test(nome)) return 'imposto';
-  if (forma === 'pix' || /^pix(?:\s|:|-|$)/.test(nome)) return 'pix';
-  if (forma === 'boleto' || /\bboleto[s]?\b/.test(nome) || /^(\d{44}|\d{47}|\d{48})$/.test((conta.codigo_barras || '').replace(/\D/g,''))) return 'boleto';
-  return 'outros';
-};
 
 export default function ContasAPagarPage() {
   const queryClient = useQueryClient();
@@ -913,7 +900,7 @@ export default function ContasAPagarPage() {
     <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-3xl font-bold text-foreground">Contas a Pagar</h2>
-        <Dialog open={dialogNova} onOpenChange={open=>{if(open)setNovaConta(f=>({...f,classe_pagamento:meio==='boleto'||meio==='imposto'||meio==='outros'?meio:null}));setDialogNova(open);}}>
+        <Dialog open={dialogNova} onOpenChange={open=>{if(open)setNovaConta(f=>({...f,classe_pagamento:meio==='todos'||meio==='pix'?null:meio}));setDialogNova(open);}}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="h-4 w-4 mr-2" />
@@ -925,7 +912,7 @@ export default function ContasAPagarPage() {
               <DialogTitle>Criar Nova Conta</DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
-              <label className="grid gap-1 text-sm font-medium">Tipo da conta<select className="rounded-md border bg-background p-2" value={novaConta.classe_pagamento || 'auto'} onChange={e=>setNovaConta({...novaConta,classe_pagamento:e.target.value==='auto'?null:e.target.value as ClasseConta})}><option value="auto">Identificar pela descrição ou código</option><option value="boleto">Boleto</option><option value="imposto">Imposto</option><option value="outros">Outros</option></select></label>
+              <label className="grid gap-1 text-sm font-medium">Tipo da conta<select className="rounded-md border bg-background p-2" value={novaConta.classe_pagamento || 'auto'} onChange={e=>setNovaConta({...novaConta,classe_pagamento:e.target.value==='auto'?null:e.target.value as ClasseConta})}><option value="auto">Identificar pela descrição ou código</option>{tiposConta.map(tipo=><option key={tipo} value={tipo}>{meios[tipo]}</option>)}</select></label>
               <div>
                 <Label>Descrição (opcional)</Label>
                 <Input
@@ -1019,11 +1006,11 @@ export default function ContasAPagarPage() {
 
       <section aria-label="Tipos de conta" className="space-y-3 rounded-xl border bg-card p-3 sm:p-4">
         <div className="flex flex-wrap gap-2">
-          {(['todos','pix','boleto','imposto','outros'] as const).map(m=><Button key={m} size="sm" variant={meio===m?'default':'outline'} aria-pressed={meio===m} onClick={()=>setMeio(m)}>{m==='todos'?'Todos':meios[m]}</Button>)}
+          {(['todos','pix',...tiposConta] as const).map(m=><Button key={m} size="sm" variant={meio===m?'default':'outline'} aria-pressed={meio===m} onClick={()=>setMeio(m)}>{m==='todos'?'Todos':meios[m]}</Button>)}
           {areaPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>{pixRows?'Novo Pix / gerenciar':'Entrar para ver Pix'}</Button>}
         </div>
         {areaPix && (meio==='todos'||meio==='pix') && !pixRows && <p role="status" className="text-sm text-muted-foreground">{pixLoading?'Carregando Pix privados…':pixError?'Não foi possível carregar os Pix privados. O total não os inclui.':'Entre com o Nilo para incluir os Pix privados nesta lista e no total.'}</p>}
-        {meio==='outros' && <p className="text-sm text-muted-foreground">Aqui ficam contas antigas sem indicação suficiente de Pix, boleto ou imposto.</p>}
+        {meio==='outros' && <p className="text-sm text-muted-foreground">Aqui ficam contas antigas sem indicação suficiente de Pix, boleto, cartão de crédito ou imposto.</p>}
         {isError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar as demais contas. O total pode estar incompleto.</p>}
       </section>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1318,7 +1305,7 @@ export default function ContasAPagarPage() {
             <DialogTitle>Editar Conta</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <label className="grid gap-1 text-sm font-medium">Tipo da conta<select className="rounded-md border bg-background p-2" value={editForm.classe_pagamento || 'auto'} onChange={e=>setEditForm({...editForm,classe_pagamento:e.target.value==='auto'?null:e.target.value as ClasseConta})}><option value="auto">Identificar pela descrição ou código</option><option value="boleto">Boleto</option><option value="imposto">Imposto</option><option value="outros">Outros</option></select></label>
+            <label className="grid gap-1 text-sm font-medium">Tipo da conta<select className="rounded-md border bg-background p-2" value={editForm.classe_pagamento || 'auto'} onChange={e=>setEditForm({...editForm,classe_pagamento:e.target.value==='auto'?null:e.target.value as ClasseConta})}><option value="auto">Identificar pela descrição ou código</option>{tiposConta.map(tipo=><option key={tipo} value={tipo}>{meios[tipo]}</option>)}</select></label>
             <div>
               <Label>Descrição (opcional)</Label>
               <Input
