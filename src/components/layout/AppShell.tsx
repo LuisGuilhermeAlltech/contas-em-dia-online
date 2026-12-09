@@ -12,6 +12,8 @@ import { useAppStore } from '@/store/appStore';
 import { useCompanyOptions } from '@/hooks/useEmpresas';
 import { PortalProvider } from '@/components/providers/PortalProvider';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { siteSession } from '@/integrations/supabase/siteSession';
+import { toast } from 'sonner';
 
 interface AppShellProps {
   children: ReactNode;
@@ -125,10 +127,16 @@ export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps)
               <h2 className="min-w-0 text-2xl font-bold leading-tight text-foreground">
                 Sistema de Controle Financeiro
               </h2>
-              <div className="shrink-0 text-sm text-muted-foreground">
+              <div className="flex flex-wrap justify-end items-center gap-2 text-sm text-muted-foreground">
                 <span className="notranslate" translate="no">
                   {selectedCompany?.name || selectedCompanyName || 'Sem empresa selecionada'}
                 </span>
+                <Button type="button" size="sm" variant="ghost" aria-label="Sair do Contas em Dia" onClick={async () => {
+                  try {
+                    const { error } = await siteSession.auth.signOut({ scope: 'local' });
+                    if (error) toast.error('Não consegui sair. Tente novamente.');
+                  } catch { toast.error('Não consegui sair. Tente novamente.'); }
+                }}>Sair</Button>
               </div>
             </div>
           </header>
