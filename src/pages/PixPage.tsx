@@ -1,13 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { createClient, type Session } from '@supabase/supabase-js';
+import type { Session } from '@supabase/supabase-js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { pixUrl, pixPublishableKey } from '@/integrations/supabase/pixConfig';
+import { siteSession as pix } from '@/integrations/supabase/siteSession';
 
 type Pix = { id: string; area: string; recebedor: string; centavos: number; cobranca: string; pago_em: string | null };
-export const pix = createClient(pixUrl, pixPublishableKey, {
-  auth: { storage: sessionStorage, storageKey: 'contas-em-dia-pix', detectSessionInUrl: false },
-});
 const areas = [['lider','Grupo Líder'],['alltech','AllTech'],['pessoal','Luis Guilherme']];
 const money = (n: number) => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
 const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Fortaleza'}).format(new Date());
@@ -54,17 +51,6 @@ export default function PixPage({ initialArea = 'todas' }: { initialArea?: strin
     return ()=>{active=false;controller.abort();};
   },[userId,revision]);
 
-  async function login(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); if (busy) return;
-    const f = new FormData(e.currentTarget); const form = e.currentTarget;
-    setBusy(true); setError('');
-    try {
-      const {error} = await pix.auth.signInWithPassword({email:String(f.get('email')).trim(),password:String(f.get('senha'))});
-      if (error) setError('Não consegui entrar. Confira seu e-mail e senha do Nilo.');
-      else form.reset();
-    } catch {setError('Não consegui entrar agora. Tente novamente.');} finally {setBusy(false);}
-  }
-
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (busy || !authorized) return;
     const f = new FormData(e.currentTarget);
@@ -96,17 +82,12 @@ export default function PixPage({ initialArea = 'todas' }: { initialArea?: strin
   return <section className="mx-auto max-w-5xl space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="text-2xl font-bold">Pagamentos Pix</h2>
-      <p className="text-sm text-muted-foreground">Controle separado dos boletos. Dar baixa aqui não faz um pagamento.</p></div>
-      {session && <Button variant="outline" onClick={async()=>{const r=await pix.auth.signOut({scope:'local'}); if(r.error) setError('Não consegui sair. Tente novamente.'); else {setNewOpen(false);setSettle(null);setRows(null);setError('');}}}>Sair da área Pix</Button>}
+      <p className="text-sm text-muted-foreground">Cadastre Pix que aparecem com os boletos em Contas a Pagar. Dar baixa não faz pagamento.</p></div>
+
     </div>
     {!ready && <p role="status">Verificando acesso…</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {ready && !session && <form onSubmit={login} className="max-w-md space-y-3 rounded-lg border bg-card p-4">
-      <p className="font-medium">Entre com sua conta do Nilo</p>
-      <label className="block space-y-1"><span>E-mail</span><Input name="email" autoComplete="username" type="email" required /></label>
-      <label className="block space-y-1"><span>Senha</span><Input name="senha" autoComplete="current-password" type="password" required /></label>
-      <Button disabled={busy} type="submit">{busy?'Entrando…':'Entrar'}</Button>
-    </form>}
+    {ready && !session && <p role="status">Sessão encerrada.</p>}
     {session && !authorized && !error && <p role="status">Carregando Pix…</p>}
     {session && error && <Button variant="outline" onClick={refresh}>Atualizar lista</Button>}
     {showData && <>

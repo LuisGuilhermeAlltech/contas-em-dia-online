@@ -33,7 +33,8 @@ import { ComprovanteUpload } from '@/components/contas/ComprovanteUpload';
 import { ComprovanteViewer } from '@/components/contas/ComprovanteViewer';
 import { useComprovantes } from '@/hooks/useComprovantes';
 import { useSelectedCompanyScope } from '@/hooks/useEmpresas';
-import PixPage, { pix } from './PixPage';
+import PixPage from './PixPage';
+import { siteSession as pix } from '@/integrations/supabase/siteSession';
 
 import { classificar, meios, normalizarBusca, tiposConta, type ClasseConta, type Meio } from '@/lib/contaPaymentClass';
 type ContaView = Tables<'contas_view'> & { classe_pagamento?: ClasseConta | null };
@@ -1007,9 +1008,9 @@ export default function ContasAPagarPage() {
       <section aria-label="Tipos de conta" className="space-y-3 rounded-xl border bg-card p-3 sm:p-4">
         <div className="flex flex-wrap gap-2">
           {(['todos','pix',...tiposConta] as const).map(m=><Button key={m} size="sm" variant={meio===m?'default':'outline'} aria-pressed={meio===m} onClick={()=>setMeio(m)}>{m==='todos'?'Todos':meios[m]}</Button>)}
-          {areaPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>{pixRows?'Novo Pix / gerenciar':'Entrar para ver Pix'}</Button>}
+          {areaPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>Novo Pix / gerenciar</Button>}
         </div>
-        {areaPix && (meio==='todos'||meio==='pix') && !pixRows && <p role="status" className="text-sm text-muted-foreground">{pixLoading?'Carregando Pix privados…':pixError?'Não foi possível carregar os Pix privados. O total não os inclui.':'Entre com o Nilo para incluir os Pix privados nesta lista e no total.'}</p>}
+        {areaPix && (meio==='todos'||meio==='pix') && !pixRows && <p role="status" className="text-sm text-muted-foreground">{pixLoading?'Carregando Pix privados…':pixError?'Não foi possível carregar os Pix privados. O total não os inclui.':'Verificando os Pix desta conta. O total ainda não os inclui.'}</p>}
         {meio==='outros' && <p className="text-sm text-muted-foreground">Aqui ficam contas antigas sem indicação suficiente de Pix, boleto, cartão de crédito ou imposto.</p>}
         {isError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar as demais contas. O total pode estar incompleto.</p>}
       </section>
