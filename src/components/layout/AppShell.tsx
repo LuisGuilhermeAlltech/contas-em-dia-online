@@ -12,6 +12,7 @@ import { useAppStore } from '@/store/appStore';
 import { useCompanyOptions } from '@/hooks/useEmpresas';
 import { PortalProvider } from '@/components/providers/PortalProvider';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { SiteSessionControl } from '@/components/SiteSessionGate';
 
 interface AppShellProps {
   children: ReactNode;
@@ -125,10 +126,11 @@ export const AppShell = ({ children, activeMenu, setActiveMenu }: AppShellProps)
               <h2 className="min-w-0 text-2xl font-bold leading-tight text-foreground">
                 Sistema de Controle Financeiro
               </h2>
-              <div className="shrink-0 text-sm text-muted-foreground">
+              <div className="flex flex-wrap justify-end items-center gap-2 text-sm text-muted-foreground">
                 <span className="notranslate" translate="no">
                   {selectedCompany?.name || selectedCompanyName || 'Sem empresa selecionada'}
                 </span>
+                <SiteSessionControl />
               </div>
             </div>
           </header>
