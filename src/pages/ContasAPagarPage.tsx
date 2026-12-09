@@ -240,27 +240,29 @@ export default function ContasAPagarPage() {
     isGroupSelection,
   } = useSelectedCompanyScope(selectedCompanyId);
 
-  const [meio, setMeio] = useState<'todos' | Meio>(()=>new URLSearchParams(window.location.search).get('aba')==='pix'?'pix':'todos');
+  const [meio, setMeio] = useState<'todos' | Meio>('todos');
   const [pixUser, setPixUser] = useState<string | null>(null);
   const [pixModal, setPixModal] = useState(false);
   const [pixBaixa, setPixBaixa] = useState<PixLinha | null>(null);
   const [pixData, setPixData] = useState('');
   useEffect(()=>{
-    const {data}=pix.auth.onAuthStateChange((_event,s)=>setPixUser(s?.user.id || null));
+    const {data}=pix.auth.onAuthStateChange((_event,s)=>{ setPixUser(s?.user.id || null); if (!s) {setPixModal(false);setPixBaixa(null);setMeio(m=>m==='pix'?'todos':m);} });
     return ()=>data.subscription.unsubscribe();
   },[]);
-  const {data: pixRows, isError: pixError, isLoading: pixLoading, refetch: recarregarPix} = useQuery<PixLinha[]>({
+  const {data: pixRows, isError: pixError, isLoading: pixLoading, refetch: recarregarPix} = useQuery<PixLinha[] | null>({
     queryKey:['pix-unificado',pixUser],
     enabled:!!pixUser,
     staleTime:0,
     queryFn: async ({signal})=>{
       const acesso=await pix.rpc('contas_pix_acesso').abortSignal(signal);
-      if(acesso.error || acesso.data!==true) throw new Error('Acesso Pix indisponível');
+      if(acesso.error) throw new Error('Acesso Pix indisponível');
+      if(acesso.data!==true) return null;
       const resultado=await pix.rpc('contas_pix_listar').abortSignal(signal);
       if(resultado.error || !Array.isArray(resultado.data)) throw new Error('Lista Pix indisponível');
       return resultado.data as PixLinha[];
     },
   });
+  const podeVerPix=!!pixUser && !pixError && Array.isArray(pixRows);
   const baixarPix=useMutation({
     mutationFn:async (linha:PixLinha)=>{
       const r=await pix.from('contas_pix_privados').update({pago_em:pixData}).eq('id',linha.id).is('pago_em',null).select('id').maybeSingle();
@@ -874,7 +876,7 @@ export default function ContasAPagarPage() {
   const fimSemana=new Date(hojeLista+'T12:00:00');
   fimSemana.setDate(fimSemana.getDate()+7);
   const ate=fimSemana.toISOString().slice(0,10);
-  const basePix=(pixUser && pixRows && areaPix && fornecedorFilter==='todos' && lojaFilter==='todas' ? pixRows : []).filter(p=>
+  const basePix=(podeVerPix && pixRows && areaPix && fornecedorFilter==='todos' && lojaFilter==='todas' ? pixRows : []).filter(p=>
     p.area===areaPix &&
     (!periodoInicio || p.cobranca>=periodoInicio) && (!periodoFim || p.cobranca<=periodoFim) &&
     (statusFilter==='paga' ? !!p.pago_em :
@@ -1007,10 +1009,10 @@ export default function ContasAPagarPage() {
 
       <section aria-label="Tipos de conta" className="space-y-3 rounded-xl border bg-card p-3 sm:p-4">
         <div className="flex flex-wrap gap-2">
-          {(['todos','pix',...tiposConta] as const).map(m=><Button key={m} size="sm" variant={meio===m?'default':'outline'} aria-pressed={meio===m} onClick={()=>setMeio(m)}>{m==='todos'?'Todos':meios[m]}</Button>)}
-          {areaPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>Novo Pix / gerenciar</Button>}
+          {(['todos','pix',...tiposConta] as const).filter(m=>m!=='pix'||podeVerPix).map(m=><Button key={m} size="sm" variant={meio===m?'default':'outline'} aria-pressed={meio===m} onClick={()=>setMeio(m)}>{m==='todos'?'Todos':meios[m]}</Button>)}
+          {areaPix && podeVerPix && <Button size="sm" variant="outline" onClick={()=>setPixModal(true)}>Novo Pix / gerenciar</Button>}
         </div>
-        {areaPix && (meio==='todos'||meio==='pix') && !pixRows && <p role="status" className="text-sm text-muted-foreground">{pixLoading?'Carregando Pix privados…':pixError?'Não foi possível carregar os Pix privados. O total não os inclui.':'Verificando os Pix desta conta. O total ainda não os inclui.'}</p>}
+        {areaPix && pixUser && (pixLoading || pixError) && <p role="status" className="text-sm text-muted-foreground">{pixError?'Não foi possível carregar os Pix autorizados. O total não os inclui.':'Verificando Pix autorizados…'}</p>}
         {meio==='outros' && <p className="text-sm text-muted-foreground">Aqui ficam contas antigas sem indicação suficiente de Pix, boleto, cartão de crédito ou imposto.</p>}
         {isError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar as demais contas. O total pode estar incompleto.</p>}
       </section>
@@ -1022,10 +1024,10 @@ export default function ContasAPagarPage() {
           ['Próximos 7 dias',resumo(c=>!!c.vencimento && c.vencimento>hojeLista && c.vencimento<=ate)],
         ].map(([rotulo,valor])=><div key={rotulo} className="min-w-0 rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">{rotulo}</p><p className="font-bold tabular-nums">{isLoading?'…':formatCurrency(Number(valor))}</p></div>)}
       </div>
-      <Dialog open={pixModal} onOpenChange={open=>{setPixModal(open);if(!open && pixUser)void recarregarPix();}}>
+      <Dialog open={podeVerPix && pixModal} onOpenChange={open=>{setPixModal(open);if(!open && pixUser)void recarregarPix();}}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Gerenciar Pix</DialogTitle></DialogHeader><PixPage initialArea={areaPix || 'todas'} /></DialogContent>
       </Dialog>
-      <Dialog open={!!pixBaixa} onOpenChange={open=>{if(!open&&!baixarPix.isPending)setPixBaixa(null);}}>
+      <Dialog open={podeVerPix && !!pixBaixa} onOpenChange={open=>{if(!open&&!baixarPix.isPending)setPixBaixa(null);}}>
         <DialogContent><DialogHeader><DialogTitle>Dar baixa no Pix</DialogTitle></DialogHeader>
           {pixBaixa && <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!baixarPix.isPending)baixarPix.mutate(pixBaixa);}}>
             <p>{pixBaixa.recebedor} · {formatCurrency(pixBaixa.centavos/100)}. Isso só registra um pagamento já feito.</p>
