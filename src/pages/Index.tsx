@@ -5,7 +5,7 @@ import ContasAPagarPage from "./ContasAPagarPage";
 import RelatoriosPage from "./RelatoriosPage";
 
 const Index = () => {
-  const [activeMenu, setActiveMenu] = useState(() => ["pix","contas"].includes(new URLSearchParams(window.location.search).get("aba") || "") ? "contas" : "dashboard");
+  const [activeMenu, setActiveMenu] = useState(() => new URLSearchParams(window.location.search).get("aba") === "dashboard" ? "dashboard" : "contas");
 
   const renderContent = () => {
     switch (activeMenu) {
