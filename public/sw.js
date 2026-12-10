@@ -1,7 +1,7 @@
 // Service Worker para funcionalidade offline
-const CACHE_NAME = 'contas-em-dia-v1';
-const STATIC_CACHE = 'static-cache-v1';
-const DYNAMIC_CACHE = 'dynamic-cache-v1';
+const STATIC_CACHE = 'contas-em-dia-static-v2';
+const DYNAMIC_CACHE = 'contas-em-dia-dynamic-v2';
+const OWN_CACHE_PREFIX = 'contas-em-dia-';
 
 const resolveScopedPath = (relativePath) => new URL(relativePath, self.registration.scope).pathname;
 
@@ -32,7 +32,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== STATIC_CACHE && cacheName !== DYNAMIC_CACHE) {
+          if (cacheName.startsWith(OWN_CACHE_PREFIX) && cacheName !== STATIC_CACHE && cacheName !== DYNAMIC_CACHE) {
             console.log('Removendo cache antigo:', cacheName);
             return caches.delete(cacheName);
           }
@@ -49,6 +49,25 @@ self.addEventListener('fetch', (event) => {
   // Nunca armazenar a autenticação ou os dados privados de Pix no cache offline.
   if (new URL(request.url).hostname === 'urrwrikxzpxbujtptmwz.supabase.co') return;
   
+  // Online, use o HTML atual para que uma publicação não fique invisível.
+  const url = new URL(request.url);
+  const scope = new URL(self.registration.scope);
+  if (request.mode === 'navigate' && url.origin === scope.origin &&
+      (url.pathname === scope.pathname || url.pathname === resolveScopedPath('./index.html'))) {
+    event.respondWith((async () => {
+      const cache = await caches.open(STATIC_CACHE);
+      try {
+        const response = await fetch(request, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Documento indisponível');
+        await cache.put(resolveScopedPath('./index.html'), response.clone()).catch(() => {});
+        return response;
+      } catch {
+        return (await cache.match(resolveScopedPath('./index.html'))) || Response.error();
+      }
+    })());
+    return;
+  }
+
   // Estratégia para arquivos estáticos - Cache First
   if (STATIC_FILES.includes(new URL(request.url).pathname)) {
     event.respondWith(
