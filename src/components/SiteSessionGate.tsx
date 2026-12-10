@@ -4,7 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { siteSession } from '@/integrations/supabase/siteSession';
+import { siteSession, siteSessionStorage } from '@/integrations/supabase/siteSession';
 
 export function SiteSessionControl() {
   const queries = useQueryClient();
@@ -32,6 +32,7 @@ export function SiteSessionControl() {
     const fields = new FormData(form);
     setError('');
     setBusy(true);
+    siteSessionStorage.chooseForLogin(fields.has('rememberDevice'));
     try {
       const result = await siteSession.auth.signInWithPassword({
         email: String(fields.get('email')).trim(),
@@ -42,6 +43,7 @@ export function SiteSessionControl() {
     } catch {
       setError('Não consegui entrar agora. Tente novamente.');
     } finally {
+      siteSessionStorage.finishLogin();
       setBusy(false);
     }
   }
@@ -76,6 +78,13 @@ export function SiteSessionControl() {
       <form onSubmit={enter} className="space-y-3">
         <label className="block space-y-1"><span>E-mail</span><Input autoComplete="username" name="email" type="email" required /></label>
         <label className="block space-y-1"><span>Senha</span><Input autoComplete="current-password" name="password" type="password" required /></label>
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input name="rememberDevice" type="checkbox" aria-describedby="remember-device-help" />
+            Manter conectado neste dispositivo
+          </label>
+          <p id="remember-device-help" className="text-xs text-muted-foreground">Use só em um dispositivo pessoal, não no computador compartilhado da loja.</p>
+        </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Button type="submit" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</Button>
       </form>
